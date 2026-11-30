@@ -13,7 +13,12 @@
     "src/Simple3dShapes.js",
     "src/NeuronGrid.js",
     "src/GridWalker.js",
+    "src/FeedbackWave.js",
+    "src/FluidReservoirs.js",
+    "src/DroneCamMonitor.js",
+    "src/WorkshopFlyIn.js",
     "src/ExternalDeviceManager.js",
+    "src/AutoTrainer.js",
     "src/NetworkControlsUI.js",
     "src/PleasureAndPain.js"
   ],
