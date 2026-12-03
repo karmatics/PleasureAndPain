@@ -57,245 +57,253 @@ class FluidReservoirs {
     return this.rootGroup;
   }
 
-  _buildSingleTank({ sideSign, anchorX, baseY, zPos, liquidHex, emissiveHex }) {
-    const THREE = this.app.THREE;
-    const mScale = this.mainApp.getMachineScale ? this.mainApp.getMachineScale() : 1.0;
+  _buildSingleTank({ sideSign, anchorX, baseY, zPos, liquidHex, emissiveHex, isPain = false }) {
+      const THREE = this.app.THREE;
+      const mScale = this.mainApp.getMachineScale ? this.mainApp.getMachineScale() : 1.0;
 
-    const tankGroup = new THREE.Group();
-    const tankR = 0.074;
-    const glassH = 0.38;
-    const liquidH = glassH * 0.74;
-    const tankCenterX = anchorX + sideSign * 0.155;
-    const tankBottomY = baseY + 0.025;
+      // Coke-can proportions mounted low on the sides of the rotating pedestal base
+      const tankGroup = new THREE.Group();
+      const tankR = 0.088;
+      const glassH = 0.275;
+      const liquidH = glassH * 0.76;
+      const tankCenterX = anchorX + sideSign * 0.165;
+      const tankBottomY = baseY - 0.34;
 
-    tankGroup.position.set(tankCenterX, tankBottomY, zPos);
-    tankGroup.raycast = () => {};
+      tankGroup.position.set(tankCenterX, tankBottomY, zPos);
+      tankGroup.raycast = () => {};
 
-    const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x343e4e,
-      roughness: 0.35,
-      metalness: 0.80
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc29938,
-      roughness: 0.28,
-      metalness: 0.86
-    });
-    const pipeMat = new THREE.MeshStandardMaterial({
-      color: 0x526074,
-      roughness: 0.32,
-      metalness: 0.82
-    });
-
-    const armLen = Math.abs(tankCenterX - anchorX) + 0.04;
-    const armGeo = new THREE.BoxGeometry(armLen, 0.024, 0.056);
-    const arm = new THREE.Mesh(armGeo, metalMat);
-    arm.position.set(-sideSign * (armLen * 0.5 - 0.02), -0.012, 0);
-    arm.raycast = () => {};
-    tankGroup.add(arm);
-
-    const capGeo = new THREE.CylinderGeometry(tankR + 0.011, tankR + 0.014, 0.030, 20);
-    const bottomCap = new THREE.Mesh(capGeo, metalMat);
-    bottomCap.position.y = 0.015;
-    bottomCap.raycast = () => {};
-    tankGroup.add(bottomCap);
-
-    const topCap = new THREE.Mesh(capGeo, metalMat);
-    topCap.position.y = 0.030 + glassH + 0.015;
-    topCap.raycast = () => {};
-    tankGroup.add(topCap);
-
-    const collarGeo = new THREE.CylinderGeometry(tankR + 0.014, tankR + 0.014, 0.012, 20);
-    const collarBot = new THREE.Mesh(collarGeo, brassMat);
-    collarBot.position.y = 0.032;
-    collarBot.raycast = () => {};
-    tankGroup.add(collarBot);
-
-    const collarTop = new THREE.Mesh(collarGeo, brassMat);
-    collarTop.position.y = 0.030 + glassH - 0.002;
-    collarTop.raycast = () => {};
-    tankGroup.add(collarTop);
-
-    const rodGeo = new THREE.CylinderGeometry(0.0042, 0.0042, glassH + 0.02, 6);
-    for (let i = 0; i < 4; i++) {
-      const ang = (i * Math.PI) / 2 + Math.PI / 4;
-      const rod = new THREE.Mesh(rodGeo, metalMat);
-      rod.position.set(
-        Math.cos(ang) * (tankR + 0.009),
-        0.030 + glassH * 0.5,
-        Math.sin(ang) * (tankR + 0.009)
-      );
-      rod.raycast = () => {};
-      tankGroup.add(rod);
-    }
-
-    const topY = 0.030 + glassH + 0.030;
-    const pipeCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, topY, 0),
-      new THREE.Vector3(0, topY + 0.065, 0),
-      new THREE.Vector3(-sideSign * 0.075, topY + 0.085, 0),
-      new THREE.Vector3(-sideSign * 0.145, 0.16, 0)
-    ]);
-    const pipeGeo = new THREE.TubeGeometry(pipeCurve, 20, 0.009, 8, false);
-    const pipeMesh = new THREE.Mesh(pipeGeo, pipeMat);
-    pipeMesh.raycast = () => {};
-    tankGroup.add(pipeMesh);
-
-    const beadGeo = new THREE.SphereGeometry(0.016, 10, 8);
-    const beadMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(emissiveHex).multiplyScalar(2.4),
-      transparent: true,
-      opacity: 0.0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false
-    });
-    const beadMesh = new THREE.Mesh(beadGeo, beadMat);
-    beadMesh.visible = false;
-    beadMesh.raycast = () => {};
-    tankGroup.add(beadMesh);
-
-    const liqGeo = new THREE.CylinderGeometry(tankR - 0.007, tankR - 0.007, liquidH, 24);
-    const liqMat = new THREE.MeshStandardMaterial({
-      color: liquidHex,
-      emissive: emissiveHex,
-      emissiveIntensity: 0.45,
-      roughness: 0.14,
-      metalness: 0.04,
-      transparent: true,
-      opacity: 0.56,
-      depthWrite: false
-    });
-    const liqMesh = new THREE.Mesh(liqGeo, liqMat);
-    liqMesh.position.y = 0.034 + liquidH * 0.5;
-    liqMesh.renderOrder = 3;
-    liqMesh.raycast = () => {};
-    tankGroup.add(liqMesh);
-
-    const menGeo = new THREE.CircleGeometry(tankR - 0.007, 24);
-    menGeo.rotateX(-Math.PI / 2);
-    const menMat = new THREE.MeshStandardMaterial({
-      color: liquidHex,
-      emissive: emissiveHex,
-      emissiveIntensity: 0.85,
-      roughness: 0.08,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.82,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const menMesh = new THREE.Mesh(menGeo, menMat);
-    menMesh.position.y = 0.034 + liquidH;
-    menMesh.renderOrder = 3;
-    menMesh.raycast = () => {};
-    tankGroup.add(menMesh);
-
-    const glassGeo = new THREE.CylinderGeometry(tankR, tankR, glassH, 28, 1, true);
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6f6ff,
-      transparent: true,
-      opacity: 0.22,
-      roughness: 0.05,
-      metalness: 0.04,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-    const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-    glassMesh.position.y = 0.030 + glassH * 0.5;
-    glassMesh.renderOrder = 4;
-    glassMesh.raycast = () => {};
-    tankGroup.add(glassMesh);
-
-    const bubbleCount = 38;
-    const bPos = new Float32Array(bubbleCount * 3);
-    const bCol = new Float32Array(bubbleCount * 3);
-    const bubbles = [];
-    const baseCol = new THREE.Color(emissiveHex);
-
-    for (let i = 0; i < bubbleCount; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const rad = Math.sqrt(Math.random()) * (tankR - 0.016);
-      bubbles.push({
-        ang,
-        rad,
-        yNorm: Math.random(),
-        speed: 0.18 + Math.random() * 0.26,
-        wobblePhase: Math.random() * Math.PI * 2,
-        brightness: 0.6 + Math.random() * 0.7
+      const metalMat = new THREE.MeshStandardMaterial({
+        color: 0x262e3a,
+        roughness: 0.34,
+        metalness: 0.80
       });
+      const brassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xd9a441,
+        roughness: 0.22,
+        metalness: 0.88,
+        clearcoat: 0.4
+      });
+      const copperMat = new THREE.MeshPhysicalMaterial({
+        color: 0xc86d44,
+        roughness: 0.24,
+        metalness: 0.85,
+        clearcoat: 0.35
+      });
+
+      // Horizontal outrigger support bracket linking directly into the rotating turntable drum
+      const armLen = Math.abs(tankCenterX) + 0.02;
+      const armGeo = new THREE.BoxGeometry(armLen, 0.026, 0.068);
+      const arm = new THREE.Mesh(armGeo, metalMat);
+      arm.position.set(-sideSign * (armLen * 0.5), 0.014, 0);
+      arm.raycast = () => {};
+      tankGroup.add(arm);
+
+      const capGeo = new THREE.CylinderGeometry(tankR + 0.011, tankR + 0.014, 0.028, 32);
+      const bottomCap = new THREE.Mesh(capGeo, metalMat);
+      bottomCap.position.y = 0.014;
+      bottomCap.raycast = () => {};
+      tankGroup.add(bottomCap);
+
+      const topCap = new THREE.Mesh(capGeo, metalMat);
+      topCap.position.y = 0.028 + glassH + 0.014;
+      topCap.raycast = () => {};
+      tankGroup.add(topCap);
+
+      const collarGeo = new THREE.CylinderGeometry(tankR + 0.015, tankR + 0.015, 0.012, 32);
+      const collarBot = new THREE.Mesh(collarGeo, brassMat);
+      collarBot.position.y = 0.030;
+      collarBot.raycast = () => {};
+      tankGroup.add(collarBot);
+
+      const collarTop = new THREE.Mesh(collarGeo, brassMat);
+      collarTop.position.y = 0.028 + glassH - 0.002;
+      collarTop.raycast = () => {};
+      tankGroup.add(collarTop);
+
+      const rodGeo = new THREE.CylinderGeometry(0.0046, 0.0046, glassH + 0.02, 10);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const rod = new THREE.Mesh(rodGeo, brassMat);
+        rod.position.set(
+          Math.cos(ang) * (tankR + 0.010),
+          0.028 + glassH * 0.5,
+          Math.sin(ang) * (tankR + 0.010)
+        );
+        rod.raycast = () => {};
+        tankGroup.add(rod);
+      }
+
+      // Copper feed tube arching cleanly from the top cap into the cage deck
+      const topY = 0.028 + glassH + 0.028;
+      const pipeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, topY, 0),
+        new THREE.Vector3(0, topY + 0.055, 0),
+        new THREE.Vector3(-sideSign * 0.085, topY + 0.070, 0),
+        new THREE.Vector3(-sideSign * 0.160, topY + 0.028, 0)
+      ]);
+      const pipeGeo = new THREE.TubeGeometry(pipeCurve, 22, 0.011, 12, false);
+      const pipeMesh = new THREE.Mesh(pipeGeo, copperMat);
+      pipeMesh.raycast = () => {};
+      tankGroup.add(pipeMesh);
+
+      const beadGeo = new THREE.SphereGeometry(0.016, 10, 8);
+      const beadCol = isPain ? new THREE.Color(1.85, 0.0, 0.02) : new THREE.Color(emissiveHex).multiplyScalar(2.4);
+      const beadMat = new THREE.MeshBasicMaterial({
+        color: beadCol,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const beadMesh = new THREE.Mesh(beadGeo, beadMat);
+      beadMesh.visible = false;
+      beadMesh.raycast = () => {};
+      tankGroup.add(beadMesh);
+
+      const liqGeo = new THREE.CylinderGeometry(tankR - 0.007, tankR - 0.007, liquidH, 32);
+      const liqMat = new THREE.MeshStandardMaterial({
+        color: liquidHex,
+        emissive: emissiveHex,
+        emissiveIntensity: isPain ? 0.55 : 0.45,
+        roughness: 0.16,
+        metalness: 0.04,
+        transparent: true,
+        opacity: isPain ? 0.70 : 0.58,
+        depthWrite: false,
+        toneMapped: !isPain
+      });
+      const liqMesh = new THREE.Mesh(liqGeo, liqMat);
+      liqMesh.position.y = 0.032 + liquidH * 0.5;
+      liqMesh.renderOrder = 3;
+      liqMesh.raycast = () => {};
+      tankGroup.add(liqMesh);
+
+      const menGeo = new THREE.CircleGeometry(tankR - 0.007, 32);
+      menGeo.rotateX(-Math.PI / 2);
+      const menMat = new THREE.MeshStandardMaterial({
+        color: liquidHex,
+        emissive: emissiveHex,
+        emissiveIntensity: isPain ? 0.90 : 0.85,
+        roughness: 0.10,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: !isPain
+      });
+      const menMesh = new THREE.Mesh(menGeo, menMat);
+      menMesh.position.y = 0.032 + liquidH;
+      menMesh.renderOrder = 3;
+      menMesh.raycast = () => {};
+      tankGroup.add(menMesh);
+
+      const glassGeo = new THREE.CylinderGeometry(tankR, tankR, glassH, 36, 1, true);
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe6f6ff,
+        transparent: true,
+        opacity: 0.22,
+        roughness: 0.05,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+      glassMesh.position.y = 0.028 + glassH * 0.5;
+      glassMesh.renderOrder = 4;
+      glassMesh.raycast = () => {};
+      tankGroup.add(glassMesh);
+
+      const bubbleCount = 38;
+      const bPos = new Float32Array(bubbleCount * 3);
+      const bCol = new Float32Array(bubbleCount * 3);
+      const bubbles = [];
+      const baseCol = isPain ? new THREE.Color(1.0, 0.0, 0.03) : new THREE.Color(emissiveHex);
+
+      for (let i = 0; i < bubbleCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = Math.sqrt(Math.random()) * (tankR - 0.016);
+        bubbles.push({
+          ang,
+          rad,
+          yNorm: Math.random(),
+          speed: 0.18 + Math.random() * 0.26,
+          wobblePhase: Math.random() * Math.PI * 2,
+          brightness: 0.6 + Math.random() * 0.7
+        });
+      }
+
+      const bGeo = new THREE.BufferGeometry();
+      bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+      bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+      const bMat = new THREE.PointsMaterial({
+        size: 0.036 * mScale,
+        map: this._getBubbleTexture(),
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+        toneMapped: false
+      });
+      const bubblePoints = new THREE.Points(bGeo, bMat);
+      bubblePoints.frustumCulled = false;
+      bubblePoints.renderOrder = 2;
+      bubblePoints.raycast = () => {};
+      tankGroup.add(bubblePoints);
+
+      return {
+        group: tankGroup,
+        liqMesh,
+        liqMat,
+        menMesh,
+        menMat,
+        liquidH,
+        tankR,
+        baseCol,
+        pipeCurve,
+        beadMesh,
+        beadMat,
+        beadProgress: -1,
+        bubblePoints,
+        bGeo,
+        bMat,
+        bubbles
+      };
     }
-
-    const bGeo = new THREE.BufferGeometry();
-    bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
-    bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
-    const bMat = new THREE.PointsMaterial({
-      size: 0.034 * mScale,
-      map: this._getBubbleTexture(),
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true,
-      toneMapped: false
-    });
-    const bubblePoints = new THREE.Points(bGeo, bMat);
-    bubblePoints.frustumCulled = false;
-    bubblePoints.renderOrder = 2;
-    bubblePoints.raycast = () => {};
-    tankGroup.add(bubblePoints);
-
-    return {
-      group: tankGroup,
-      liqMesh,
-      liqMat,
-      menMesh,
-      menMat,
-      liquidH,
-      tankR,
-      baseCol,
-      pipeCurve,
-      beadMesh,
-      beadMat,
-      beadProgress: -1,
-      bubblePoints,
-      bGeo,
-      bMat,
-      bubbles
-    };
-  }
-
   rebuildForBounds(bounds) {
-    this.clear();
-    if (!bounds || !this.app || !this.app.THREE) return;
-    this.bounds = { ...bounds };
-    const root = this._ensureRootGroup();
-    if (!root) return;
+      this.clear();
+      if (!bounds || !this.app || !this.app.THREE) return;
+      this.bounds = { ...bounds };
+      const root = this._ensureRootGroup();
+      if (!root) return;
 
-    this.leftTank = this._buildSingleTank({
-      sideSign: -1,
-      anchorX: bounds.minX,
-      baseY: bounds.minY,
-      zPos: bounds.cz,
-      liquidHex: 0x00e86c,
-      emissiveHex: 0x00ff7a
-    });
-    this.rightTank = this._buildSingleTank({
-      sideSign: 1,
-      anchorX: bounds.maxX,
-      baseY: bounds.minY,
-      zPos: bounds.cz,
-      liquidHex: 0xef0012,
-      emissiveHex: 0xff0516
-    });
+      this.leftTank = this._buildSingleTank({
+        sideSign: -1,
+        anchorX: bounds.minX,
+        baseY: bounds.minY,
+        zPos: bounds.cz,
+        liquidHex: 0x00e86c,
+        emissiveHex: 0x00ff7a,
+        isPain: false
+      });
+      this.rightTank = this._buildSingleTank({
+        sideSign: 1,
+        anchorX: bounds.maxX,
+        baseY: bounds.minY,
+        zPos: bounds.cz,
+        liquidHex: 0xc8000a,
+        emissiveHex: 0xe60006,
+        isPain: true
+      });
 
-    root.add(this.leftTank.group);
-    root.add(this.rightTank.group);
-  }
-
+      root.add(this.leftTank.group);
+      root.add(this.rightTank.group);
+    }
   trigger(isReward) {
     if (isReward) {
       this.pleasureSurge = Math.min(1.8, this.pleasureSurge + 1.0);
@@ -405,6 +413,17 @@ class FluidReservoirs {
     }
     this.rootGroup = null;
   }
+
+  repositionForBounds(bounds) {
+      if (!bounds) return;
+      this.bounds = { ...bounds };
+      if (this.leftTank?.group) {
+        this.leftTank.group.position.set(bounds.minX - 0.165, bounds.minY - 0.34, bounds.cz);
+      }
+      if (this.rightTank?.group) {
+        this.rightTank.group.position.set(bounds.maxX + 0.165, bounds.minY - 0.34, bounds.cz);
+      }
+    }
 }
 
 globalThis.FluidReservoirs = FluidReservoirs;

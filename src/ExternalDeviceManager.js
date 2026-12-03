@@ -273,36 +273,39 @@ class ExternalDeviceManager {
     }
 
     _registerBulbInstance(bulb) {
-              const container = this.mainApp.getMachineContainer ? this.mainApp.getMachineContainer() : this.app.scene;
-              if (container && bulb.group && bulb.group.parent !== container) {
-                container.add(bulb.group);
-              }
-              bulb.isOn = false;
-              bulb.autoLit = false;
-              bulb.maxIntensity = 7.5;
-              this.bulbInstances.push(bulb);
-
-              bulb.group.traverse((child) => {
-                if (child.isMesh && !child.userData.nonInteractive) {
-                  this.interactiveMeshes.push(child);
-                }
-              });
-            }
-    _registerButtonInstance(btn) {
-          const container = this.mainApp.getMachineContainer ? this.mainApp.getMachineContainer() : this.app.scene;
-          if (container && btn.group && btn.group.parent !== container) {
-            container.add(btn.group);
-          }
-          btn.pressActive = false;
-          btn.pressStartTime = 0;
-          this.buttonInstances.push(btn);
-
-          btn.group.traverse((child) => {
-            if (child.isMesh) {
-              this.interactiveMeshes.push(child);
-            }
-          });
+        const container = this.mainApp.getMachineContainer ? this.mainApp.getMachineContainer() : this.app.scene;
+        if (container && bulb.group && bulb.group.parent !== container) {
+          container.add(bulb.group);
         }
+        bulb.isOn = false;
+        bulb.autoLit = false;
+        bulb.maxIntensity = 7.5;
+        this._recordDeviceFaceRel(bulb);
+        this.bulbInstances.push(bulb);
+
+        bulb.group.traverse((child) => {
+          if (child.isMesh && !child.userData.nonInteractive) {
+            this.interactiveMeshes.push(child);
+          }
+        });
+      }
+
+    _registerButtonInstance(btn) {
+        const container = this.mainApp.getMachineContainer ? this.mainApp.getMachineContainer() : this.app.scene;
+        if (container && btn.group && btn.group.parent !== container) {
+          container.add(btn.group);
+        }
+        btn.pressActive = false;
+        btn.pressStartTime = 0;
+        this._recordDeviceFaceRel(btn);
+        this.buttonInstances.push(btn);
+
+        btn.group.traverse((child) => {
+          if (child.isMesh) {
+            this.interactiveMeshes.push(child);
+          }
+        });
+      }
     toggleBulbInstance(bulb) {
           bulb.isOn = !bulb.isOn;
           bulb.autoLit = false;
@@ -529,6 +532,174 @@ class ExternalDeviceManager {
         }
         return this.audioCtx;
       }
+
+  _recordDeviceFaceRel(dev) {
+      const bbox = this.mainApp?.bbox;
+      if (!dev || !dev.group || !bbox) return;
+      const p = dev.group.position;
+      const dx = Math.max(0.05, bbox.max.x - bbox.min.x);
+      const dy = Math.max(0.05, bbox.max.y - bbox.min.y);
+      const dz = Math.max(0.05, bbox.max.z - bbox.min.z);
+      const clamp01 = (v) => Math.max(0.02, Math.min(0.98, v));
+      const ori = (dev.orientation || 'top').toLowerCase();
+
+      if (ori === 'left' || ori === 'right') {
+        dev.faceRel = {
+          u: clamp01((p.z - bbox.min.z) / dz),
+          v: clamp01((p.y - bbox.min.y) / dy)
+        };
+      } else if (ori === 'front' || ori === 'back') {
+        dev.faceRel = {
+          u: clamp01((p.x - bbox.min.x) / dx),
+          v: clamp01((p.y - bbox.min.y) / dy)
+        };
+      } else {
+        dev.faceRel = {
+          u: clamp01((p.x - bbox.min.x) / dx),
+          v: clamp01((p.z - bbox.min.z) / dz)
+        };
+      }
+    }
+
+  repositionForDims(dims) {
+      if (!dims) return;
+      const neuronRadius = this.mainApp.gridParams?.radius || 0.046;
+      const pad = neuronRadius * 1.15;
+      const bMinX = dims.minX + pad;
+      const bMaxX = dims.maxX - pad;
+      const bMinY = dims.minY + pad;
+      const bMaxY = dims.maxY - pad;
+      const bMinZ = dims.minZ + pad;
+      const bMaxZ = dims.maxZ - pad;
+      const bDx = Math.max(0.05, bMaxX - bMinX);
+      const bDy = Math.max(0.05, bMaxY - bMinY);
+      const bDz = Math.max(0.05, bMaxZ - bMinZ);
+
+      const place = (dev) => {
+        if (!dev || !dev.group) return;
+        if (!dev.faceRel) this._recordDeviceFaceRel(dev);
+        const rel = dev.faceRel || { u: 0.5, v: 0.5 };
+        const ori = (dev.orientation || 'top').toLowerCase();
+        let x = dev.group.position.x;
+        let y = dev.group.position.y;
+        let z = dev.group.position.z;
+
+        if (ori === 'left') {
+          x = dims.minX;
+          y = bMinY + rel.v * bDy;
+          z = bMinZ + rel.u * bDz;
+        } else if (ori === 'right') {
+          x = dims.maxX;
+          y = bMinY + rel.v * bDy;
+          z = bMinZ + rel.u * bDz;
+        } else if (ori === 'front') {
+          z = dims.maxZ;
+          x = bMinX + rel.u * bDx;
+          y = bMinY + rel.v * bDy;
+        } else if (ori === 'back') {
+          z = dims.minZ;
+          x = bMinX + rel.u * bDx;
+          y = bMinY + rel.v * bDy;
+        } else {
+          y = dims.maxY;
+          x = bMinX + rel.u * bDx;
+          z = bMinZ + rel.v * bDz;
+        }
+        dev.group.position.set(x, y, z);
+        if (dev.position) {
+          dev.position.x = x;
+          dev.position.y = y;
+          dev.position.z = z;
+        }
+      };
+
+      this.bulbInstances.forEach(place);
+      this.buttonInstances.forEach(place);
+    }
+
+  captureDeviceSnapshots() {
+      return {
+        buttons: this.buttonInstances.map((b) => ({
+          orientation: b.orientation || 'top',
+          colorHex: b.colorHex !== undefined ? b.colorHex : b.color?.getHex?.(),
+          colorName: b.colorName || '',
+          scaleFactor: b.scaleFactor || 1.0,
+          faceRel: b.faceRel ? { ...b.faceRel } : { u: 0.5, v: 0.5 }
+        })),
+        bulbs: this.bulbInstances.map((b) => ({
+          orientation: b.orientation || 'top',
+          colorHex: b.colorHex !== undefined ? b.colorHex : b.color?.getHex?.(),
+          colorName: b.colorName || '',
+          subType: b.subType || this.bulbStyle || 'puck',
+          scaleFactor: b.scaleFactor || 1.0,
+          faceRel: b.faceRel ? { ...b.faceRel } : { u: 0.5, v: 0.5 }
+        }))
+      };
+    }
+
+  restoreDevicesFromSnapshots(snap) {
+      if (!snap || !this.mainApp.bbox) return false;
+      this.clearDevices();
+      this._ensureLightPool();
+
+      const bbox = this.mainApp.bbox;
+      const neuronRadius = this.mainApp.gridParams?.radius || 0.046;
+      const pad = neuronRadius * 1.15;
+      const dx = Math.max(0.05, bbox.max.x - bbox.min.x);
+      const dy = Math.max(0.05, bbox.max.y - bbox.min.y);
+      const dz = Math.max(0.05, bbox.max.z - bbox.min.z);
+
+      const resolvePos = (ori, rel) => {
+        const o = (ori || 'top').toLowerCase();
+        const u = rel?.u ?? 0.5;
+        const v = rel?.v ?? 0.5;
+        if (o === 'left') return { x: bbox.min.x - pad, y: bbox.min.y + v * dy, z: bbox.min.z + u * dz };
+        if (o === 'right') return { x: bbox.max.x + pad, y: bbox.min.y + v * dy, z: bbox.min.z + u * dz };
+        if (o === 'front') return { x: bbox.min.x + u * dx, y: bbox.min.y + v * dy, z: bbox.max.z + pad };
+        if (o === 'back') return { x: bbox.min.x + u * dx, y: bbox.min.y + v * dy, z: bbox.min.z - pad };
+        return { x: bbox.min.x + u * dx, y: bbox.max.y + pad, z: bbox.min.z + v * dz };
+      };
+
+      for (const bs of (snap.bulbs || [])) {
+        const pos = resolvePos(bs.orientation, bs.faceRel);
+        const scale = this.deviceScale * (bs.scaleFactor || 1.0);
+        const bulb = Simple3dShapes.createBulb(this.app, {
+          color: bs.colorHex,
+          orientation: bs.orientation,
+          position: pos,
+          scale,
+          subType: bs.subType || this.bulbStyle || 'puck',
+          usePointLight: false,
+          onClick: (isOn) => this.playSwitchSound(isOn)
+        });
+        bulb.scaleFactor = bs.scaleFactor || 1.0;
+        bulb.colorHex = bs.colorHex;
+        bulb.colorName = bs.colorName || '';
+        bulb.faceRel = { ...bs.faceRel };
+        this._registerBulbInstance(bulb);
+      }
+
+      for (const bt of (snap.buttons || [])) {
+        const pos = resolvePos(bt.orientation, bt.faceRel);
+        const scale = this.deviceScale * (bt.scaleFactor || 1.0);
+        const btn = Simple3dShapes.createButton(this.app, {
+          color: bt.colorHex,
+          orientation: bt.orientation,
+          position: pos,
+          scale,
+          usePointLight: false,
+          onClick: () => this.mainApp.startWalkerFromButton(btn)
+        });
+        btn.scaleFactor = bt.scaleFactor || 1.0;
+        btn.colorHex = bt.colorHex;
+        btn.colorName = bt.colorName || '';
+        btn.orientation = bt.orientation;
+        btn.faceRel = { ...bt.faceRel };
+        this._registerButtonInstance(btn);
+      }
+
+      return true;
+    }
 }
 
 globalThis.ExternalDeviceManager = ExternalDeviceManager;

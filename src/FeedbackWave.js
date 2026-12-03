@@ -902,7 +902,7 @@ class FeedbackWave {
       }
 
       if (!this.bounds || this.pool.length === 0) {
-        for (const l of this._lightPool) l.intensity = 0;
+        this._updateWaveLights([]);
         return;
       }
 
@@ -1051,26 +1051,7 @@ class FeedbackWave {
         if (planeAlpha > 0.02) activeLights.push({ slot, alpha: planeAlpha });
       }
 
-      // Long-reach room lighting so green Pleasure & red Pain flashes visibly reflect off the Hypoid Gears across the workshop
-      for (let i = 0; i < this._lightPool.length; i++) {
-        const light = this._lightPool[i];
-        const item = activeLights[i];
-        if (item && !this.mainApp._suppressBloomForWireframe) {
-          this._tmpWorldPos.set(cx, item.slot.waveY, cz);
-          if (this.mainApp.machineRoot) {
-            this.mainApp.machineRoot.updateMatrixWorld();
-            this.mainApp.machineRoot.localToWorld(this._tmpWorldPos);
-          }
-          light.position.copy(this._tmpWorldPos);
-          light.color.setHex(item.slot.isReward ? 0x00ff6a : 0xff0410);
-          light.decay = 0.85;
-          light.distance = Math.max(dx, dz) * 9.5 * mScale;
-          const scaleBoost = Math.max(0.75, Math.min(1.25, mScale * 1.7));
-          light.intensity = (item.slot.isReward ? 9.5 : 11.2) * item.alpha * scaleBoost;
-        } else {
-          light.intensity = 0;
-        }
-      }
+      this._updateWaveLights(activeLights);
     }
   _disposePool() {
     this._prewarmSlot = null;
@@ -1128,6 +1109,36 @@ class FeedbackWave {
     this.emitterStripMats = [];
     this.emitterPodOffsets = [];
   }
+
+  _updateWaveLights(activeLights) {
+      if (!this.bounds) {
+        for (const l of this._lightPool) l.intensity = 0;
+        return;
+      }
+      const { dx, dz, cx, cz } = this.bounds;
+      const mScale = this.mainApp.getMachineScale ? this.mainApp.getMachineScale() : 1.0;
+      const scaleBoost = Math.max(0.55, Math.min(1.0, mScale * 1.35));
+
+      for (let i = 0; i < this._lightPool.length; i++) {
+        const light = this._lightPool[i];
+        const item = activeLights[i];
+        if (item && !this.mainApp._suppressBloomForWireframe) {
+          this._tmpWorldPos.set(cx, item.slot.waveY, cz);
+          if (this.mainApp.machineRoot) {
+            this.mainApp.machineRoot.updateMatrixWorld();
+            this.mainApp.machineRoot.localToWorld(this._tmpWorldPos);
+          }
+          const slotFalloff = i === 0 ? 1.0 : (i === 1 ? 0.48 : 0.25);
+          light.position.copy(this._tmpWorldPos);
+          light.color.setHex(item.slot.isReward ? 0x10ff7a : 0xff1624);
+          light.decay = 1.65;
+          light.distance = Math.max(dx, dz) * 4.8 * mScale;
+          light.intensity = (item.slot.isReward ? 2.5 : 3.0) * item.alpha * scaleBoost * slotFalloff;
+        } else {
+          light.intensity = 0;
+        }
+      }
+    }
 }
 
 globalThis.FeedbackWave = FeedbackWave;

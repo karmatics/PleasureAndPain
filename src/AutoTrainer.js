@@ -55,21 +55,14 @@ class AutoTrainer {
     }
 
   _getDelays() {
-      if (this.pace === 'warp') {
-        return { firstFeedbackMs: 8, secondFeedbackGapMs: 10, betweenTrialsMs: 12, overlapGapMs: 22 };
-      }
-      if (this.pace === 'hyper') {
-        return { firstFeedbackMs: 18, secondFeedbackGapMs: 22, betweenTrialsMs: 28, overlapGapMs: 42 };
-      }
-      if (this.pace === 'turbo') {
-        return { firstFeedbackMs: 45, secondFeedbackGapMs: 55, betweenTrialsMs: 75, overlapGapMs: 90 };
-      }
-      if (this.pace === 'fast') {
-        return { firstFeedbackMs: 140, secondFeedbackGapMs: 140, betweenTrialsMs: 240, overlapGapMs: 200 };
-      }
-      return { firstFeedbackMs: 300, secondFeedbackGapMs: 240, betweenTrialsMs: 560, overlapGapMs: 380 };
+      const s = this.getSpeedMultiplier();
+      return {
+        firstFeedbackMs: Math.round(300 * s),
+        secondFeedbackGapMs: Math.round(240 * s),
+        betweenTrialsMs: Math.round(520 * s),
+        overlapGapMs: Math.round(360 * s)
+      };
     }
-
   setPace(pace) {
       if (pace === 'normal' || pace === 'fast' || pace === 'turbo' || pace === 'hyper' || pace === 'warp') {
         this.pace = pace;
@@ -201,6 +194,8 @@ class AutoTrainer {
         p.bestSteps = Infinity;
         p.lastSteps = null;
       }
+      const cfg = this.mainApp?.getTrainingConfig ? this.mainApp.getTrainingConfig() : {};
+      this.curriculumLimit = (cfg.curriculumEnabled && this.pairs.length > 2) ? 2 : this.pairs.length;
       this._notify();
     }
   rerollTargets() {
@@ -283,11 +278,14 @@ class AutoTrainer {
 
   _pickNextPair(excludePairIds = null) {
       if (!this.pairs || this.pairs.length === 0) return null;
-      if (this.pairs.length === 1) return this.pairs[0];
-
-      const pool = excludePairIds && excludePairIds.size < this.pairs.length
-        ? this.pairs.filter((p) => !excludePairIds.has(p.id))
+      const activeSlice = (this.curriculumLimit && this.curriculumLimit < this.pairs.length)
+        ? this.pairs.slice(0, this.curriculumLimit)
         : this.pairs;
+      if (activeSlice.length === 1) return activeSlice[0];
+
+      const pool = excludePairIds && excludePairIds.size < activeSlice.length
+        ? activeSlice.filter((p) => !excludePairIds.has(p.id))
+        : activeSlice;
 
       const lastPair = !excludePairIds && this._lastPairId !== null
         ? pool.find((p) => p.id === this._lastPairId)
@@ -335,7 +333,6 @@ class AutoTrainer {
       }
       return pool[pool.length - 1];
     }
-
   _launchTrial(isOverlap = false) {
       if (!this._arePairsValid()) {
         this.assignRandomPairs();
@@ -446,8 +443,9 @@ class AutoTrainer {
       const reachedBulb = walker.reachedBulb || null;
       const steps = walker.history ? walker.history.length : 0;
       const responseMs = Math.round(now - trial.startTime);
-      const delays = this._getDelays();
       const pathNeurons = walker.history ? walker.history.slice() : null;
+      const cfg = this.mainApp?.getTrainingConfig ? this.mainApp.getTrainingConfig() : {};
+      const paceScale = this.getSpeedMultiplier();
 
       pair.attempts++;
       pair.lastSteps = steps;
@@ -461,7 +459,6 @@ class AutoTrainer {
       this._bucketAcc.stepsSum += steps;
       this._bucketAcc.respMsSum += responseMs;
 
-      // Check current mean neuron size so bloated networks get extra corrective punishment
       const meshes = this.mainApp?.meshes || [];
       let meanSize = 0.48;
       if (meshes.length > 0) {
@@ -469,14 +466,15 @@ class AutoTrainer {
         for (const m of meshes) sum += (m.userData.targetStrength ?? m.userData.strength ?? 0.48);
         meanSize = sum / meshes.length;
       }
-      const bloatRatio = Math.max(0, meanSize - 0.52);
+      const bloatRatio = Math.max(0, meanSize - (cfg.targetMeanStrength ?? 0.50));
+      const bloatSens = cfg.bloatDampStrength ?? 5.0;
 
       const btnHex = pair.colorHex;
       const reachedHex = reachedBulb ? (reachedBulb.colorHex !== undefined ? reachedBulb.colorHex : reachedBulb.color?.getHex?.()) : null;
       const isSameColorBulb = Boolean(reachedBulb && btnHex !== null && reachedHex === btnHex);
       const isDirectHit = Boolean(outcome === 'bulb' && (reachedBulb === pair.targetBulb || isSameColorBulb));
 
-      const optimalWindowMs = Math.max(2200, trial.slowCutoff * Math.max(12, (this.mainApp.speed || 95) * this.getSpeedMultiplier()) * 1.2);
+      const optimalWindowMs = Math.max(120, trial.slowCutoff * Math.max(4, (this.mainApp.speed || 95) * paceScale) * 1.2);
       let crossMatch = null;
       if (outcome === 'bulb' && reachedBulb && !isDirectHit) {
         for (let i = this.recentTrials.length - 1; i >= 0; i--) {
@@ -491,8 +489,13 @@ class AutoTrainer {
       }
 
       const isCrossHit = Boolean(crossMatch);
+      const isAnyHit = isDirectHit || isCrossHit;
+      const adaptive = this._computeAdaptiveScaling(pair, isAnyHit, steps, trial, cfg);
+      const rewardDelay = this.overlapMode ? 0 : (cfg.rewardDelayMs ?? 280) * paceScale;
+      const punishDelay = this.overlapMode ? 0 : (cfg.punishDelayMs ?? 280) * paceScale;
+      let appliedIntensity = 1.0;
 
-      if (isDirectHit || isCrossHit) {
+      if (isAnyHit) {
         if (isDirectHit) {
           pair.hits++;
           pair.consecutiveFails = 0;
@@ -521,38 +524,41 @@ class AutoTrainer {
         if (isFast) pair.consecutiveFastHits++;
         else pair.consecutiveFastHits = 0;
 
-        // Trim reward when network average is bloated or path was very long
-        let intensity = isFast ? 1.45 : (isMedium ? 1.05 : 0.65);
-        if (bloatRatio > 0.02) intensity *= Math.max(0.40, 1.0 - bloatRatio * 5.0);
+        let intensity = isFast ? (cfg.fastRewardMult ?? 1.45) : (isMedium ? (cfg.medRewardMult ?? 1.05) : (cfg.slowRewardMult ?? 0.65));
+        intensity *= adaptive.rewardMult;
+        if (bloatRatio > 0.02) intensity *= Math.max(0.35, 1.0 - bloatRatio * bloatSens);
+        appliedIntensity = intensity;
 
-        const fbDelay = (this.overlapMode || this.pace === 'hyper' || this.pace === 'warp') ? 0 : delays.firstFeedbackMs;
         const colorLbl = pair.colorName || `Bulb #${pair.bulbIndex + 1}`;
-
+        const tag = adaptive.tag ? ` [${adaptive.tag}]` : '';
         this.pendingFeedback.push({
-          at: now + fbDelay,
+          at: now + rewardDelay,
           isReward: true,
           intensity,
           targetNeurons: pathNeurons,
           message: isCrossHit
-            ? `🔀 Timely ${crossMatch.pair.colorName || 'Color'} Hit (${steps} steps, ${responseMs}ms) — Rewarded 👍`
+            ? `🔀 Timely ${crossMatch.pair.colorName || 'Color'} Hit (${steps} steps) — Pleasure 👍${tag}`
             : (isFast
-              ? `⚡ Fast ${colorLbl} hit (${steps} steps, ${responseMs}ms)! Rewarded 👍`
-              : `✅ Lit matching ${colorLbl} bulb in ${steps} steps — Rewarded 👍`)
+              ? `⚡ Fast ${colorLbl} hit (${steps} steps)! Pleasure 👍${tag}`
+              : `✅ Lit matching ${colorLbl} bulb (${steps} steps) — Pleasure 👍${tag}`)
         });
 
-        if (isFast && !this.overlapMode && this.pace === 'normal' && bloatRatio < 0.04) {
-          this.pendingFeedback.push({
-            at: now + fbDelay + delays.secondFeedbackGapMs,
-            isReward: true,
-            intensity: 0.75,
-            targetNeurons: pathNeurons,
-            message: `🍯 Bonus Reinforcement for fast ${colorLbl} path!`
-          });
+        const bonusPulses = Math.max(0, Math.min(2, Math.round(cfg.bonusRewardPulses ?? 1)));
+        const bonusGap = (cfg.bonusPulseGapMs ?? 240) * paceScale;
+        const bonusScale = cfg.bonusPulseScale ?? 0.72;
+        if (isFast && !this.overlapMode && bloatRatio < 0.05 && adaptive.rewardMult > 0.55) {
+          for (let bp = 1; bp <= bonusPulses; bp++) {
+            this.pendingFeedback.push({
+              at: now + rewardDelay + bp * bonusGap,
+              isReward: true,
+              intensity: intensity * bonusScale,
+              targetNeurons: pathNeurons,
+              message: `🍯 Bonus Pleasure #${bp} for fast ${colorLbl} route!`
+            });
+          }
         }
 
-        this.lastEventSummary = isCrossHit
-          ? `Cross-Hit (${steps} steps)`
-          : `${colorLbl} Hit (${steps} steps)`;
+        this.lastEventSummary = isCrossHit ? `Cross-Hit (${steps} steps)` : `${colorLbl} Hit (${steps} steps)`;
       } else if (outcome === 'bulb' && reachedBulb) {
         pair.wrongBulbs++;
         this.totalWrongBulbs++;
@@ -565,17 +571,18 @@ class AutoTrainer {
         this.recentOutcomeWindow.push(0);
         if (this.recentOutcomeWindow.length > 40) this.recentOutcomeWindow.shift();
 
-        const wrongLabel = reachedBulb.colorName || `wrong bulb`;
-        const punishIntensity = 1.0 + Math.min(0.8, bloatRatio * 8.0);
-
+        const wrongLabel = reachedBulb.colorName || 'wrong bulb';
+        const punishIntensity = ((cfg.wrongBulbPunishMult ?? 1.05) * adaptive.punishMult) + Math.min(0.8, bloatRatio * 8.0);
+        appliedIntensity = punishIntensity;
+        const tag = adaptive.tag ? ` [${adaptive.tag}]` : '';
         this.pendingFeedback.push({
-          at: now + ((this.overlapMode || this.pace === 'hyper' || this.pace === 'warp') ? 0 : delays.firstFeedbackMs),
+          at: now + punishDelay,
           isReward: false,
           intensity: punishIntensity,
           targetNeurons: pathNeurons,
-          message: `❌ ${pair.colorName || 'Btn'} lit ${wrongLabel} instead (${steps} steps) — Punished 👎`
+          message: `❌ ${pair.colorName || 'Btn'} lit ${wrongLabel} (${steps} steps) — Pain 👎${tag}`
         });
-        this.lastEventSummary = `Wrong color (${steps} steps, Punish)`;
+        this.lastEventSummary = `Wrong color (${steps} steps, Pain)`;
       } else {
         pair.timeouts++;
         this.totalTimeouts++;
@@ -588,16 +595,31 @@ class AutoTrainer {
         this.recentOutcomeWindow.push(0);
         if (this.recentOutcomeWindow.length > 40) this.recentOutcomeWindow.shift();
 
-        const punishIntensity = 0.85 + Math.min(0.8, bloatRatio * 8.0);
-
+        const punishIntensity = ((cfg.timeoutPunishMult ?? 0.85) * adaptive.punishMult) + Math.min(0.8, bloatRatio * 8.0);
+        appliedIntensity = punishIntensity;
+        const tag = adaptive.tag ? ` [${adaptive.tag}]` : '';
         this.pendingFeedback.push({
-          at: now + ((this.overlapMode || this.pace === 'hyper' || this.pace === 'warp') ? 0 : delays.firstFeedbackMs),
+          at: now + punishDelay,
           isReward: false,
           intensity: punishIntensity,
           targetNeurons: pathNeurons,
-          message: `💨 ${pair.colorName || 'Signal'} missed (${steps} steps) — Punished 👎`
+          message: `💨 ${pair.colorName || 'Signal'} missed (${steps} steps) — Pain 👎${tag}`
         });
-        this.lastEventSummary = `Missed (${steps} steps, Punish)`;
+        this.lastEventSummary = `Missed (${steps} steps, Pain)`;
+      }
+
+      this._checkCurriculumUnlock(cfg);
+
+      if (this.evolutionEngine) {
+        this.evolutionEngine.recordTrial({
+          isHit: isAnyHit,
+          isDirect: isDirectHit,
+          isWrongBulb: outcome === 'bulb' && !isAnyHit,
+          isTimeout: outcome !== 'bulb',
+          steps,
+          meanSize,
+          appliedIntensity
+        });
       }
 
       if (this._epochAcc.trials >= this._epochSize) {
@@ -618,7 +640,6 @@ class AutoTrainer {
         this._epochAcc = { trials: 0, hits: 0, crossHits: 0, wrongBulbs: 0, timeouts: 0, stepsSum: 0, respMsSum: 0 };
       }
 
-      // Long-running timeline buckets (every 25 trials, retained across hours-long sessions)
       if (this._bucketAcc.trials >= 25) {
         const bn = this._bucketAcc.trials;
         this.timelineBuckets.push({
@@ -655,8 +676,12 @@ class AutoTrainer {
       }
 
       if (this.phase === 'ready') {
-        if (this.metaEvolutionMode && (this.totalTrials - this._episodeStartTrials) >= this.episodeTrialLimit) {
-          this._advanceMetaEpisode();
+        if (this.metaEvolutionMode) {
+          if (this.evolutionEngine) {
+            this.evolutionEngine.step(now);
+          } else if ((this.totalTrials - this._episodeStartTrials) >= this.episodeTrialLimit) {
+            this._advanceMetaEpisode();
+          }
         }
         if (now >= this.nextActionAt) {
           const trial = this._launchTrial(false);
@@ -733,17 +758,28 @@ class AutoTrainer {
   }
 
   destroy() {
-    this.isRunning = false;
-    this.phase = 'idle';
-    this.currentTrial = null;
-    this.pendingFeedback = [];
-    this.pairs = [];
-    if (this.mainApp) {
-      this.mainApp.activeTargetBulb = null;
+      this.isRunning = false;
+      this.phase = 'idle';
+      this.currentTrial = null;
+      this.pendingFeedback = [];
+      this.pairs = [];
+      if (this.evolutionEngine) {
+        this.evolutionEngine.destroy();
+        this.evolutionEngine = null;
+      }
+      if (this.mainApp) {
+        this.mainApp.activeTargetBulb = null;
+        if (this.mainApp.evolutionUI) {
+          this.mainApp.evolutionUI.close();
+          this.mainApp.evolutionUI = null;
+        }
+        if (this.mainApp.hologramReadout) {
+          this.mainApp.hologramReadout.dispose();
+          this.mainApp.hologramReadout = null;
+        }
+      }
+      this.onStateChange = null;
     }
-    this.onStateChange = null;
-  }
-
   setOverlapMode(enabled) {
       this.overlapMode = Boolean(enabled);
       this._notify();
@@ -787,10 +823,7 @@ class AutoTrainer {
         pace: this.pace,
         overlapMode: this.overlapMode,
         metaEvolutionMode: this.metaEvolutionMode,
-        episodeCount: this.episodeCount,
-        bestMetaFitness: Number.isFinite(this.bestMetaFitness) && this.bestMetaFitness > -Infinity ? this.bestMetaFitness : null,
-        bestMetaGenome: this.bestMetaGenome || null,
-        evolutionLog: this.evolutionLog.slice(-16),
+        evolutionReport: this.evolutionEngine ? this.evolutionEngine.buildReport() : null,
         timelineBuckets: this.timelineBuckets,
         manualSessionStats: this.mainApp?.manualStats || null,
         userInteractionLog: (this.mainApp?.userInteractionLog || []).slice(-100),
@@ -822,6 +855,7 @@ class AutoTrainer {
 
       return report;
     }
+
   setMetaEvolutionMode(enabled) {
       this.metaEvolutionMode = Boolean(enabled);
       if (this.metaEvolutionMode) {
@@ -829,10 +863,22 @@ class AutoTrainer {
         this._episodeStartHits = this.totalHits;
         this._episodeStartCross = this.totalCrossHits;
         this._episodeStartTimeouts = this.totalTimeouts;
+        if (this.evolutionEngine) {
+          this.evolutionEngine.startIfIdle();
+          this.mainApp?.openEvolutionShowcase?.();
+        } else {
+          this.mainApp?._ensureEvolutionEngine?.().then((eng) => {
+            if (eng && this.metaEvolutionMode) {
+              eng.startIfIdle();
+              this.mainApp?.openEvolutionShowcase?.();
+            }
+          });
+        }
+      } else if (this.evolutionEngine) {
+        this.evolutionEngine.pause();
       }
       this._notify();
     }
-
   _advanceMetaEpisode() {
       const main = this.mainApp;
       if (!main) return;
@@ -949,11 +995,74 @@ class AutoTrainer {
 
   getEvolutionStatusText() {
       if (!this.metaEvolutionMode) return 'Auto-Play';
+      if (this.evolutionEngine) {
+        const eng = this.evolutionEngine;
+        const rem = eng.formatDuration(eng.getRemainingSec());
+        const probe = eng.currentProbe ? eng.currentProbe.spec.key : 'Baseline';
+        const best = Number.isFinite(eng.championFitness) && eng.championFitness > -Infinity
+          ? ` | Best ${eng.championFitness.toFixed(1)}`
+          : '';
+        return `Ep #${eng.episodeNumber} [${probe}] ${rem}${best}`;
+      }
       const done = Math.max(0, this.totalTrials - this._episodeStartTrials);
-      const best = Number.isFinite(this.bestMetaFitness) && this.bestMetaFitness > -Infinity
-        ? ` | Best Fit ${this.bestMetaFitness.toFixed(1)}`
-        : '';
-      return `Evolve Ep #${this.episodeCount + 1} (${done}/${this.episodeTrialLimit})${best}`;
+      return `Evolve Ep #${this.episodeCount + 1} (${done}/${this.episodeTrialLimit})`;
+    }
+
+  _computeAdaptiveScaling(pair, isHit, steps, trial, cfg) {
+      if (cfg.adaptiveStandards === false) {
+        return { rewardMult: 1.0, punishMult: 1.0, tag: '' };
+      }
+      const recent = pair?.recentResults || [];
+      const recentAcc = recent.length > 0
+        ? recent.reduce((s, ok) => s + (ok ? 1 : 0), 0) / recent.length
+        : 0.25;
+      const overallAcc = pair && pair.attempts >= 3 ? (pair.hits / pair.attempts) : 0.20;
+      const skill = pair && pair.attempts >= 3 ? (recentAcc * 0.72 + overallAcc * 0.28) : 0.20;
+
+      if (isHit) {
+        const floor = cfg.masteryRewardFloor ?? 0.42;
+        let rewardMult = 1.0 - skill * (1.0 - floor);
+        if (skill > 0.55 && steps > trial.fastCutoff * 1.2) {
+          const speedBar = cfg.masterySpeedBar ?? 0.55;
+          rewardMult *= Math.max(0.32, 1.0 - speedBar * 0.55);
+        } else if (Number.isFinite(pair?.bestSteps) && steps <= pair.bestSteps) {
+          rewardMult = Math.min(1.22, rewardMult * 1.14);
+        }
+        return {
+          rewardMult: Number(rewardMult.toFixed(3)),
+          punishMult: 1.0,
+          tag: skill > 0.65 ? '🎓HighStd' : '🌱Encouraged'
+        };
+      }
+
+      const begFloor = cfg.beginnerPunishFloor ?? 0.45;
+      const mastPunish = cfg.masteryPunishScale ?? 1.15;
+      const punishMult = begFloor + (mastPunish - begFloor) * skill;
+      return {
+        rewardMult: 1.0,
+        punishMult: Number(punishMult.toFixed(3)),
+        tag: skill < 0.35 ? '🐾Gentle' : '⚡Strict'
+      };
+    }
+
+  _checkCurriculumUnlock(cfg) {
+      if (!cfg.curriculumEnabled || !this.curriculumLimit || this.curriculumLimit >= this.pairs.length) return;
+      const gate = cfg.curriculumGateAcc ?? 0.72;
+      const unlocked = this.pairs.slice(0, this.curriculumLimit);
+      const allReady = unlocked.every((p) => {
+        if (p.attempts < 4) return false;
+        const rec = p.recentResults || [];
+        const acc = rec.length > 0 ? rec.reduce((s, v) => s + (v ? 1 : 0), 0) / rec.length : 0;
+        return acc >= gate || this.isPairStabilized(p);
+      });
+      if (allReady) {
+        this.curriculumLimit++;
+        const nextP = this.pairs[this.curriculumLimit - 1];
+        this.mainApp?._showEventToast?.(
+          `🎓 Curriculum Unlocked #${this.curriculumLimit}/${this.pairs.length}: ${nextP?.colorName || 'Next'} Pair!`,
+          'pleasure'
+        );
+      }
     }
 }
 

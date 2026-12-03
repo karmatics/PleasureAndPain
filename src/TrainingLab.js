@@ -6,7 +6,7 @@ class TrainingLab {
       this.pathwayLines = null;
       this.pathwayGeo = null;
       this.pathwayMat = null;
-      this.pathwaysVisible = true;
+      this.pathwaysVisible = false;
       this._rebuildTimer = 0;
       this.dialog = null;
       this.lastTournamentReport = null;
@@ -59,53 +59,51 @@ class TrainingLab {
   }
 
   rebuildPathways() {
-    if (!this.app?.THREE || !this.mainApp?.meshes) return;
-    this._ensurePathwayMesh();
-    if (!this.pathwayLines) return;
-
-    if (!this.pathwaysVisible || this.mainApp._suppressBloomForWireframe) {
-      this.pathwayLines.visible = false;
-      return;
-    }
-
-    const meshes = this.mainApp.meshes;
-    const posAttr = this.pathwayGeo.getAttribute('position');
-    const colAttr = this.pathwayGeo.getAttribute('color');
-    const maxSegs = 2600;
-    let segCount = 0;
-
-    for (let i = 0; i < meshes.length && segCount < maxSegs; i++) {
-      const a = meshes[i];
-      const sa = a.userData.strength !== undefined ? a.userData.strength : 0.5;
-      if (sa < 0.72) continue;
-      const nbs = a.userData.neighbors || [];
-      for (let j = 0; j < nbs.length && segCount < maxSegs; j++) {
-        const b = nbs[j];
-        if (!b || b.userData.index <= a.userData.index) continue;
-        const sb = b.userData.strength !== undefined ? b.userData.strength : 0.5;
-        if (sb < 0.72) continue;
-
-        const minS = Math.min(sa, sb);
-        const t = Math.min(1.0, (minS - 0.72) / 0.85);
-        const r = 0.08 + t * 0.45;
-        const g = 0.68 + t * 0.85;
-        const bl = 0.95 + t * 0.40;
-
-        const vIdx = segCount * 2;
-        posAttr.setXYZ(vIdx, a.position.x, a.position.y, a.position.z);
-        posAttr.setXYZ(vIdx + 1, b.position.x, b.position.y, b.position.z);
-        colAttr.setXYZ(vIdx, r, g, bl);
-        colAttr.setXYZ(vIdx + 1, r, g, bl);
-        segCount++;
+      if (!this.pathwaysVisible || this.mainApp._suppressBloomForWireframe) {
+        if (this.pathwayLines) this.pathwayLines.visible = false;
+        return;
       }
+      if (!this.app?.THREE || !this.mainApp?.meshes) return;
+      this._ensurePathwayMesh();
+      if (!this.pathwayLines) return;
+
+      const meshes = this.mainApp.meshes;
+      const posAttr = this.pathwayGeo.getAttribute('position');
+      const colAttr = this.pathwayGeo.getAttribute('color');
+      const maxSegs = 2600;
+      let segCount = 0;
+
+      for (let i = 0; i < meshes.length && segCount < maxSegs; i++) {
+        const a = meshes[i];
+        const sa = a.userData.strength !== undefined ? a.userData.strength : 0.5;
+        if (sa < 0.72) continue;
+        const nbs = a.userData.neighbors || [];
+        for (let j = 0; j < nbs.length && segCount < maxSegs; j++) {
+          const b = nbs[j];
+          if (!b || b.userData.index <= a.userData.index) continue;
+          const sb = b.userData.strength !== undefined ? b.userData.strength : 0.5;
+          if (sb < 0.72) continue;
+
+          const minS = Math.min(sa, sb);
+          const t = Math.min(1.0, (minS - 0.72) / 0.85);
+          const r = 0.08 + t * 0.45;
+          const g = 0.68 + t * 0.85;
+          const bl = 0.95 + t * 0.40;
+
+          const vIdx = segCount * 2;
+          posAttr.setXYZ(vIdx, a.position.x, a.position.y, a.position.z);
+          posAttr.setXYZ(vIdx + 1, b.position.x, b.position.y, b.position.z);
+          colAttr.setXYZ(vIdx, r, g, bl);
+          colAttr.setXYZ(vIdx + 1, r, g, bl);
+          segCount++;
+        }
+      }
+
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      this.pathwayGeo.setDrawRange(0, segCount * 2);
+      this.pathwayLines.visible = segCount > 0;
     }
-
-    posAttr.needsUpdate = true;
-    colAttr.needsUpdate = true;
-    this.pathwayGeo.setDrawRange(0, segCount * 2);
-    this.pathwayLines.visible = segCount > 0;
-  }
-
   update(dtSec) {
       this._rebuildTimer += dtSec;
       if (this._rebuildTimer >= 0.22) {
@@ -1035,17 +1033,16 @@ class TrainingLab {
     }
 
   toggleLiveEvolution() {
+      if (this.mainApp && typeof this.mainApp.toggleLiveEvolution === 'function') {
+        this.mainApp.toggleLiveEvolution();
+        return this.mainApp.autoTrainer?.getPlayMode() === 'evolve';
+      }
       const at = this.mainApp?.autoTrainer;
       if (!at) return false;
       const next = at.getPlayMode() !== 'evolve';
       at.setPlayMode(next ? 'evolve' : 'manual');
-      this.mainApp?._showEventToast(
-        next ? '🧬 Unified 3D Evolution Started!' : '⏹ Evolution Stopped',
-        next ? 'pleasure' : 'info'
-      );
       return next;
     }
-
   startLiveEvolution() {
       this.mainApp?.autoTrainer?.setPlayMode?.('evolve');
     }

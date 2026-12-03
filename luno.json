@@ -19,13 +19,16 @@
     "src/WorkshopFlyIn.js",
     "src/ExternalDeviceManager.js",
     "src/AutoTrainer.js",
+    "src/CornerBoxGizmo3D.js",
+    "src/SteampunkPedestal3D.js",
     "src/NetworkControlsUI.js",
     "src/PleasureAndPain.js"
   ],
   "library": [
     "DomBasics.js",
     "UITools.js",
-    "ThreeJSLoader.js"
+    "ThreeJSLoader.js",
+    "AccuDrawManipulator.js"
   ],
   "styles": [],
   "processedCountSinceCheckpoint": 0,
