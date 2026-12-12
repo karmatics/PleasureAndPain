@@ -31,6 +31,46 @@
     "AccuDrawManipulator.js"
   ],
   "styles": [],
+  "visibilitySets": {
+    "machine-integration-light": {
+      "description": "Pleasure & Pain mountInto API, NeuronGrid, GearsExhibit & PluginBus integration surface (~20k tkn)",
+      "trimMode": "public",
+      "libraryMode": "none",
+      "files": [
+        "PleasureAndPain/luno.json",
+        "PleasureAndPain/src/PleasureAndPain.js:public",
+        "PleasureAndPain/src/NeuronGrid.js:public",
+        "PleasureAndPain/src/GearsExhibit.js",
+        "PleasureAndPain/src/PropStudio.js:skeleton",
+        "PleasureAndPain/src/WorkshopPluginBus.js:skeleton"
+      ]
+    },
+    "trainer-and-evolution": {
+      "description": "AutoTrainer, EvolutionEngine & TrainingLab reinforcement learning pipeline",
+      "trimMode": "public",
+      "libraryMode": "none",
+      "files": [
+        "PleasureAndPain/luno.json",
+        "PleasureAndPain/src/AutoTrainer.js:public",
+        "PleasureAndPain/src/EvolutionEngine.js:public",
+        "PleasureAndPain/src/TrainingLab.js:skeleton",
+        "PleasureAndPain/src/PleasureAndPain.js:skeleton"
+      ]
+    },
+    "console-and-fx": {
+      "description": "3D Analog Console, Fluid Reservoirs, Feedback Waves, Walkers & Pedestal",
+      "trimMode": "public",
+      "libraryMode": "none",
+      "files": [
+        "PleasureAndPain/luno.json",
+        "PleasureAndPain/src/AnalogConsole3D.js:public",
+        "PleasureAndPain/src/FluidReservoirs.js:skeleton",
+        "PleasureAndPain/src/FeedbackWave.js:skeleton",
+        "PleasureAndPain/src/GridWalker.js:skeleton",
+        "PleasureAndPain/src/SteampunkPedestal3D.js:skeleton"
+      ]
+    }
+  },
   "processedCountSinceCheckpoint": 0,
   "changedMethods": {
     "Luno/docs/LunoWorkspaceHandoff.md": "2026-09-07T20:58:33.644Z",
